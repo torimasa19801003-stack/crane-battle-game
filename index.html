@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>クレーン×バトル</title>
+<style>
+body{margin:0;background:#1b1b3a;color:#fff;font-family:sans-serif;text-align:center;user-select:none}
+canvas{background:#2b2b5a;border:6px solid #f5b942;border-radius:12px;max-width:96vw;touch-action:none}
+button{font-size:18px;padding:10px 18px;margin:5px;border-radius:10px;border:0;background:#f5b942;font-weight:bold;cursor:pointer}
+button:active{background:#d99a20}button:disabled{background:#666;color:#aaa}
+#battle{display:none;max-width:520px;margin:auto;padding:10px}
+.boss{font-size:90px;margin:0}
+.bar{background:#444;border-radius:6px;height:14px;overflow:hidden;margin:4px auto;width:80%}
+.bar i{display:block;height:100%;background:#e84a5f;transition:width .3s}
+.bar.g i{background:#4ae88a}
+.card{display:inline-block;background:#3a3a7a;border-radius:10px;padding:8px;margin:4px;width:110px;font-size:13px}
+.card.dead{opacity:.35}
+.card .e{font-size:34px}
+#log{height:64px;background:#111;border-radius:8px;padding:6px;font-size:14px;overflow:auto;text-align:left}
+.shake{animation:sh .25s}@keyframes sh{25%{transform:translateX(-10px)}75%{transform:translateX(10px)}}
+</style></head><body>
+<div id="catch">
+<h2>🎪 クレーンゲーム：仲間を集めよう</h2>
+<div>残りプレイ: <span id="p">5</span>　仲間: <span id="n">0</span>体</div>
+<canvas id="c" width="480" height="420"></canvas>
+<div><button id="L">◀ 左</button><button id="R">右 ▶</button><button id="G">⬇ つかむ</button><button id="B">⚔ バトルへ</button></div>
+<div style="font-size:13px">←→で移動 / スペースでつかむ</div>
+</div>
+
+<div id="battle">
+<h2 id="stage"></h2>
+<p class="boss" id="boss">👹</p>
+<div id="bname"></div>
+<div class="bar"><i id="bhp"></i></div>
+<div id="team"></div>
+<div id="log"></div>
+<div id="cmd"></div>
+</div>
+
+<script>
+const TYPES={
+ '🧸':{n:'くま',hp:60,atk:12,sk:'ぎゅっと抱きつく'},
+ '🐱':{n:'ねこ',hp:40,atk:18,sk:'ねこパンチ'},
+ '🐶':{n:'いぬ',hp:80,atk:10,sk:'かみつく'},
+ '🐰':{n:'うさぎ',hp:45,atk:8,sk:'みんなをいやす',heal:true},
+ '🐼':{n:'パンダ',hp:70,atk:15,sk:'ごろごろ体当たり'},
+ '🦊':{n:'きつね',hp:50,atk:14,sk:'きつね火',crit:true}};
+const emojis=Object.keys(TYPES);
+const cv=document.getElementById('c'),x=cv.getContext('2d');
+const W=480,H=420,FLOOR=360,CHUTE=70;
+let cx=240,cy=50,state='idle',claw=1,prize=null,plays=5,dir=0,msg='',prizes=[],party=[],round=1;
+function init(){prizes=[];for(let i=0;i<10;i++)prizes.push({x:110+Math.random()*350,y:FLOOR-20,e:emojis[i%6],r:20})}
+init();
+const $=id=>document.getElementById(id);
+for(const [id,d] of [['L',-1],['R',1]]){const b=$(id);
+['mousedown','touchstart'].forEach(e=>b.addEventListener(e,ev=>{ev.preventDefault();dir=d}));
+['mouseup','mouseleave','touchend'].forEach(e=>b.addEventListener(e,()=>{if(dir===d)dir=0}))}
+$('G').onclick=grab;$('B').onclick=startBattle;
+addEventListener('keydown',e=>{if($('catch').style.display==='none')return;
+ if(e.key==='ArrowLeft')dir=-1;if(e.key==='ArrowRight')dir=1;if(e.key===' '){e.preventDefault();grab()}});
+addEventListener('keyup',e=>{if(e.key==='ArrowLeft'&&dir<0||e.key==='ArrowRight'&&dir>0)dir=0});
+function grab(){if(state!=='idle'||plays<=0)return;dir=0;state='down';plays--;prize=null;msg='';upd()}
+function upd(){$('p').textContent=plays;$('n').textContent=party.length}
+function loop(){
+if(state==='idle')cx=Math.max(30,Math.min(W-30,cx+dir*3.5));
+else if(state==='down'){cy+=3;if(cy>=FLOOR-40)state='close'}
+else if(state==='close'){claw-=0.04;if(claw<=0.35){claw=0.35;
+ let best=null;for(const q of prizes)if(Math.abs(q.x-cx)<22&&(!best||q.y>best.y))best=q;
+ if(best&&Math.random()<0.75){prize=best;prizes.splice(prizes.indexOf(best),1)}
+ state='up'}}
+else if(state==='up'){cy-=2.5;if(prize){prize.y=cy+45;prize.x=cx;
+ if(Math.random()<0.004){prizes.push(prize);prize=null;msg='落ちた…'}}
+ if(cy<=50){cy=50;state='home'}}
+else if(state==='home'){cx-=3;if(prize)prize.x=cx;if(cx<=CHUTE){cx=CHUTE;state='release'}}
+else if(state==='release'){claw+=0.05;if(claw>=1){claw=1;
+ if(prize){const t=TYPES[prize.e];party.push({e:prize.e,name:t.n,max:t.hp,hp:t.hp,atk:t.atk,t});msg='GET! '+prize.e+' が仲間に！';prize=null}
+ state='idle';upd();if(plays<=0&&!msg.includes('GET'))msg='プレイ終了！バトルへ';}}
+for(const q of prizes)if(q.y<FLOOR-q.r){q.y=Math.min(FLOOR-q.r,q.y+4)}
+draw();requestAnimationFrame(loop)}
+function draw(){
+x.clearRect(0,0,W,H);
+x.fillStyle='#3a3a7a';x.fillRect(0,FLOOR,W,H-FLOOR);
+x.fillStyle='#111';x.fillRect(0,FLOOR-10,CHUTE+20,H);
+x.fillStyle='#f5b942';x.font='14px sans-serif';x.textAlign='left';x.fillText('出口',25,FLOOR+30);
+x.fillStyle='#888';x.fillRect(0,40,W,6);
+x.font='36px serif';x.textAlign='center';
+for(const q of prizes)x.fillText(q.e,q.x,q.y+12);
+if(prize)x.fillText(prize.e,prize.x,prize.y+12);
+x.strokeStyle='#ddd';x.lineWidth=4;x.beginPath();x.moveTo(cx,43);x.lineTo(cx,cy);x.stroke();
+x.fillStyle='#ccc';x.fillRect(cx-10,cy-6,20,12);
+const a=claw*0.9;x.lineWidth=5;x.strokeStyle='#f5b942';
+for(const sd of[-1,1]){x.beginPath();x.moveTo(cx+sd*8,cy+4);x.lineTo(cx+sd*(8+28*a),cy+22);x.lineTo(cx+sd*(8+10*a),cy+42);x.stroke()}
+x.fillStyle='#fff';x.font='bold 20px sans-serif';x.fillText(msg,W/2,25);
+}
+loop();
+
+/* ---------- バトル ---------- */
+const BOSSES=['👹','👻','🐉','🤖','😈'];
+let boss,busy=false;
+function startBattle(){
+ if(state!=='idle')return;
+ if(!party.length){msg='仲間がいない！まずつかもう';return}
+ $('catch').style.display='none';$('battle').style.display='block';
+ const lv=round;
+ boss={e:BOSSES[(round-1)%BOSSES.length],name:'ボス Lv'+lv,max:80+party.length*30+lv*40,atk:10+lv*4};
+ boss.hp=boss.max;busy=false;
+ $('stage').textContent='⚔ バトル '+round;$('boss').textContent=boss.e;
+ $('log').innerHTML='';say(boss.name+'があらわれた！');render();
+}
+function say(t){const l=$('log');l.innerHTML+=t+'<br>';l.scrollTop=l.scrollHeight}
+function render(){
+ $('bname').textContent=boss.name+'  HP '+Math.max(0,boss.hp)+'/'+boss.max;
+ $('bhp').style.width=Math.max(0,boss.hp/boss.max*100)+'%';
+ const tm=$('team');tm.innerHTML='';
+ party.forEach((m,i)=>{const d=document.createElement('div');d.className='card'+(m.hp<=0?' dead':'');
+  d.innerHTML='<div class="e">'+m.e+'</div>'+m.name+' ATK'+m.atk+'<div class="bar g" style="width:100%"><i style="width:'+Math.max(0,m.hp/m.max*100)+'%"></i></div>'+Math.max(0,m.hp)+'/'+m.max;
+  tm.appendChild(d)});
+ const c=$('cmd');c.innerHTML='';
+ party.forEach((m,i)=>{if(m.hp<=0)return;const b=document.createElement('button');
+  b.textContent=m.e+' '+m.t.sk;b.disabled=busy;b.onclick=()=>act(i);c.appendChild(b)});
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function act(i){
+ if(busy)return;busy=true;render();
+ const m=party[i];
+ if(m.t.heal){party.forEach(o=>{if(o.hp>0)o.hp=Math.min(o.max,o.hp+20)});say(m.e+' '+m.name+'の'+m.t.sk+'！ みんなHP+20')}
+ else{let d=m.atk+Math.floor(Math.random()*6);let crit=m.t.crit&&Math.random()<0.4;if(crit)d*=2;
+  boss.hp-=d;say(m.e+' '+m.name+'の'+m.t.sk+'！ '+d+'ダメージ'+(crit?'(会心!)':''));
+  $('boss').classList.add('shake');setTimeout(()=>$('boss').classList.remove('shake'),250)}
+ render();await sleep(700);
+ if(boss.hp<=0)return win();
+ const alive=party.filter(o=>o.hp>0);const tg=alive[Math.floor(Math.random()*alive.length)];
+ const d=boss.atk+Math.floor(Math.random()*8);tg.hp-=d;
+ say(boss.e+'の攻撃！ '+tg.e+'に'+d+'ダメージ'+(tg.hp<=0?' …倒れた！':''));
+ render();await sleep(500);
+ if(!party.some(o=>o.hp>0))return lose();
+ busy=false;render();
+}
+function end(txt,btn,fn){say(txt);const c=$('cmd');c.innerHTML='';const b=document.createElement('button');b.textContent=btn;b.onclick=fn;c.appendChild(b)}
+function win(){
+ end('🎉 勝利！ 仲間のHPが少し回復した','次のラウンドへ',()=>{round++;party.forEach(m=>{m.hp=Math.min(m.max,Math.max(m.hp,0)+25)});backToCrane()});
+}
+function lose(){end('💀 全滅…','最初からやり直す',()=>{round=1;party=[];backToCrane()})}
+function backToCrane(){plays=5;init();msg='';upd();
+ $('battle').style.display='none';$('catch').style.display='block'}
+</script></body></html>
